@@ -1,0 +1,46 @@
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- Virtual env ---
+.venv/
+venv/
+env/
+
+# --- Django ---
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+media/
+staticfiles/
+
+# --- Environment / secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Data (raw/processed are generated or sensitive-ish; keep structure only) ---
+data/geocoding_cache/*
+!data/geocoding_cache/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# --- Testing / coverage ---
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Docker ---
+*.pid

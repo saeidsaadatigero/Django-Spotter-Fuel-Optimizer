@@ -1,0 +1,16 @@
+
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+.env
+.env.*
+!.env.example
+data/geocoding_cache
+data/processed
+tests
+docs
+postman
+README.md
