@@ -1,10 +1,12 @@
 # Spotter Fuel Route Optimizer
-![1797709798994](image/README/1797709798994.png)
 
+![1797709798994](image/README/1797709798994.png)
 
 Plan a US road trip with a 500-mile tank and 10 mpg. The Django API returns the route, an interactive map, fuel purchases at named stations, and the estimated amount paid in USD. The optimizer uses the assessment CSV for every price.
 
 ## Run locally
+
+![1797712040525](image/README/1797712040525.png)
 
 Use Python 3.14. The local configuration uses SQLite. From the repository root on Windows, run:
 
@@ -21,6 +23,8 @@ Alternatively, run `docker compose up --build`. The local demo listens at http:/
 
 ## Try a multi-stop trip
 
+![1797712138099](image/README/1797712138099.png)
+
 Import [the Postman collection](postman/spotter_collection.json) and send **Los Angeles to Denver**. Open the returned `data.map_url` in a browser and click a pump marker to see the purchase. The browser needs internet access for Leaflet and OpenStreetMap tiles.
 
 ```http
@@ -36,6 +40,8 @@ Content-Type: application/json
 A live run produced a 1,016.40-mile route and $179.83 in purchases across two stops. The starting tank is full, so this figure excludes the fuel already aboard. The LA-to-Las Vegas request illustrates a trip with zero purchases. To change the initial fuel, pass a `vehicle` object with `starting_fuel_miles`.
 
 ## Data and calculation
+
+![1797711980926](image/README/1797711980926.png)
 
 The importer reads 8,151 source records and creates 6,626 US stations and 7,505 price observations. The bundled coordinate index covers 1,301 stations. A plan minimizes purchases among these located candidates. Coverage varies by region. A 422 response means the available stations and starting fuel cannot cover the trip. [Data sources and matching](docs/data-pipeline.md)
 
