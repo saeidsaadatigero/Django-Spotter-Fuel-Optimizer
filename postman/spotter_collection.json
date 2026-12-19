@@ -1,0 +1,26 @@
+
+{
+  "info": {
+    "name": "Spotter Fuel Route Optimization",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {"method": "GET", "url": "{{base_url}}/api/v1/health/"}
+    },
+    {
+      "name": "Optimize Fuel Route (LA to Vegas, example)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{base_url}}/api/v1/routes/optimize-fuel/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"origin\": {\"latitude\": 34.0522, \"longitude\": -118.2437},\n  \"destination\": {\"latitude\": 36.1699, \"longitude\": -115.1398},\n  \"vehicle\": {\"mpg\": 10, \"max_range_miles\": 500, \"max_detour_miles\": 15}\n}"
+        }
+      }
+    }
+  ],
+  "variable": [{"key": "base_url", "value": "http://localhost:8000"}]
+}
