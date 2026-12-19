@@ -1,20 +1,10 @@
-
-"""
-apps/optimization/corridor.py
-
-Projects candidate fuel stations onto a route's geometry (a polyline of
-(lat, lon) points, as returned by the routing provider) to determine how
-far along the route each sits (position_miles) and how far off-route a
-detour to it would be (detour_miles). Vectorized with numpy: a typical
-OSRM route has hundreds to a few thousand geometry points, a corridor
-query returns tens to low hundreds of candidate stations -- a full
-pairwise distance matrix is still sub-second.
-"""
+"""Project station locations to full-resolution OSRM geometry using a spherical KD-tree."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 EARTH_RADIUS_MILES = 3958.8
 
@@ -47,6 +37,7 @@ def project_stations_onto_route(
     route_points: list[tuple[float, float]],
     stations: list[tuple[str, float, float]],  # (id, lat, lon)
     max_detour_miles: float,
+    total_distance_miles: float | None = None,
 ) -> list[ProjectedStation]:
     if not route_points or not stations:
         return []
@@ -58,13 +49,16 @@ def project_stations_onto_route(
     station_lats = np.array([s[1] for s in stations])
     station_lons = np.array([s[2] for s in stations])
 
-    dists = _haversine_miles(
-        route_arr[:, 0:1], route_arr[:, 1:2],
-        station_lats[np.newaxis, :], station_lons[np.newaxis, :],
-    )
+    # Nearest geometry vertex on the unit sphere, without a route-by-station matrix.
+    def unit_vectors(lat, lon):
+        lat, lon = np.radians(lat), np.radians(lon)
+        return np.column_stack((np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)))
 
-    nearest_idx = np.argmin(dists, axis=0)
-    nearest_dist = dists[nearest_idx, np.arange(len(stations))]
+    tree = cKDTree(unit_vectors(route_arr[:, 0], route_arr[:, 1]))
+    chord, nearest_idx = tree.query(unit_vectors(station_lats, station_lons))
+    nearest_dist = 2 * EARTH_RADIUS_MILES * np.arcsin(np.clip(chord / 2, 0, 1))
+    if total_distance_miles is not None and cum[-1] > 0:
+        cum *= total_distance_miles / cum[-1]
     nearest_position = cum[nearest_idx]
 
     results = []

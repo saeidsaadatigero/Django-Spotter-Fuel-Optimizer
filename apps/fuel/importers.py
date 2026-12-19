@@ -10,10 +10,13 @@ price row preserved (never overwritten).
 from __future__ import annotations
 
 import csv
-import uuid
-from dataclasses import dataclass, field
+import hashlib
 
-from .models import FuelPrice, FuelStation
+from django.conf import settings
+from django.db import transaction
+from dataclasses import dataclass
+
+from .models import FuelPrice, FuelStation, ImportedFile
 
 US_STATES = {
     "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA",
@@ -32,7 +35,7 @@ class ImportReport:
     stations_created: int = 0
     stations_updated: int = 0
     prices_created: int = 0
-    import_batch: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    import_batch: str = ""
 
 
 def _normalize(value: str) -> str:
@@ -40,8 +43,26 @@ def _normalize(value: str) -> str:
 
 
 class FuelPriceCSVImporter:
+    @transaction.atomic
     def run(self, file_path: str) -> ImportReport:
-        report = ImportReport()
+        with open(file_path, "rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        report = ImportReport(import_batch=digest)
+        _, fresh = ImportedFile.objects.get_or_create(digest=digest)
+        with (settings.BASE_DIR / "data/station-coordinates.csv").open(newline="") as locations:
+            coordinates = {(int(r["opis_id"]), r["address"]): r for r in csv.DictReader(locations)}
+        if not fresh:
+            pending = FuelStation.objects.exclude(geocoding_status=FuelStation.GEOCODING_SUCCESS)
+            changes = []
+            for station in pending:
+                location = coordinates.get((station.opis_truckstop_id, station.address))
+                if location:
+                    station.latitude = float(location["latitude"])
+                    station.longitude = float(location["longitude"])
+                    station.geocoding_status = FuelStation.GEOCODING_SUCCESS
+                    changes.append(station)
+            FuelStation.objects.bulk_update(changes, ["latitude", "longitude", "geocoding_status"])
+            return report
         seen_full_rows = set()
 
         with open(file_path, newline="", encoding="utf-8") as f:
@@ -77,6 +98,7 @@ class FuelPriceCSVImporter:
                     report.invalid_records += 1
                     continue
 
+                location = coordinates.get((opis_id, address))
                 station, created = FuelStation.objects.get_or_create(
                     opis_truckstop_id=opis_id,
                     address=address,
@@ -85,6 +107,9 @@ class FuelPriceCSVImporter:
                         "city": city,
                         "state": state,
                         "rack_id": rack_id,
+                        "latitude": location["latitude"] if location else None,
+                        "longitude": location["longitude"] if location else None,
+                        "geocoding_status": "success" if location else "pending",
                     },
                 )
                 if created:

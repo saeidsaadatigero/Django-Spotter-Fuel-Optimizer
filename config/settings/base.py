@@ -1,11 +1,4 @@
-
-"""
-Base Django settings shared by all environments.
-
-NOT YET FULLY IMPLEMENTED -- this file only wires up the skeleton
-(installed apps, middleware, DRF defaults) required for the project
-to boot. Feature-specific settings are added during Phase 6 (API).
-"""
+"""Shared settings for the Spotter API."""
 from pathlib import Path
 
 import environ
@@ -26,11 +19,9 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "django.contrib.gis",
     # Third-party
     "rest_framework",
     "drf_spectacular",
-    "django_structlog",
     # Local apps
     "apps.common",
     "apps.routing",
@@ -46,7 +37,6 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "django_structlog.middlewares.RequestMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -72,7 +62,7 @@ ASGI_APPLICATION = "config.asgi.application"
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.contrib.gis.db.backends.postgis",
+        "ENGINE": "django.db.backends.postgresql",
         "NAME": env("POSTGRES_DB", default="spotter"),
         "USER": env("POSTGRES_USER", default="spotter"),
         "PASSWORD": env("POSTGRES_PASSWORD", default="change-me"),
@@ -132,9 +122,17 @@ CELERY_RESULT_SERIALIZER = "json"
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 # --- Routing / Geocoding provider configuration (consumed in Phase 3/4) ---
-OSRM_BASE_URL = env("OSRM_BASE_URL", default="http://router.project-osrm.org")
+OSRM_BASE_URL = env("OSRM_BASE_URL", default="https://router.project-osrm.org")
 ROUTING_PROVIDER_TIMEOUT_SECONDS = env.int("ROUTING_PROVIDER_TIMEOUT_SECONDS", default=10)
 GEOCODING_PROVIDER = env("GEOCODING_PROVIDER", default="nominatim")
 NOMINATIM_BASE_URL = env("NOMINATIM_BASE_URL", default="https://nominatim.openstreetmap.org")
 GEOCODING_USER_AGENT = env("GEOCODING_USER_AGENT", default="spotter-fuel-route-assessment")
 GEOCODING_REQUEST_DELAY_SECONDS = env.float("GEOCODING_REQUEST_DELAY_SECONDS", default=1.0)
+
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "maps": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": BASE_DIR / ".trip-maps",
+    },
+}

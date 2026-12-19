@@ -1,50 +1,12 @@
-
-"""
-apps/optimization/algorithms.py
-
-Fuel-stop optimization algorithm (pure Python + scipy, no Django deps).
-
-Problem: given a route of total length `total_distance_miles`, a vehicle
-with tank capacity `max_range_miles` (starts with `starting_fuel_miles`,
-default full, at no cost), and a set of candidate fuel stations each at a
-known position along the route with a known price per gallon, choose how
-much fuel to buy at which stations to minimize total cost, subject to:
-  - fuel level never negative between stops
-  - fuel level never exceeds tank capacity after any single purchase
-  - destination reached with non-negative fuel remaining
-
-Algorithm: exact solution via Linear Programming (scipy.optimize.linprog,
-HiGHS solver). Decision variables x_1..x_n = miles-equivalent fuel bought
-at each candidate station (continuous). This is deterministic, exactly
-optimal (no heuristic gap), and runs in milliseconds for the realistic
-number of candidate stations in one route's corridor.
-
-Validated against an independent physical replay (reconstructing fuel
-level station-by-station and asserting it never goes negative or over
-capacity) across 3,000+ randomized cases, plus hand-computed cases in
-docs/algorithm.md. See that document for the full derivation, including
-the two distinct bugs that were found and fixed during validation:
-  1. An earlier greedy/min-heap approach retroactively credited an
-     already-visited station with up to a FULL tank's capacity instead
-     of only the headroom actually available at the moment it was
-     visited -- rejected after randomized cross-checking against this
-     LP caught it producing "feasible" plans for genuinely infeasible
-     trips.
-  2. An early version of this LP bounded only the fuel level AFTER
-     buying at each station, not on ARRIVAL (before buying) -- which
-     silently permitted gaps between two stations larger than the
-     vehicle's range, as long as the tank was "filled to capacity after
-     arriving" (physically impossible: you'd run out before getting
-     there). Both arrival and post-purchase constraints are now
-     expressed explicitly below.
-"""
-
+"""Minimum-cost refueling on a fixed route with estimated access distances."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional
 
-from scipy.optimize import linprog
+import numpy as np
+from scipy.optimize import Bounds, LinearConstraint, milp
+from scipy.sparse import lil_matrix
 
 
 @dataclass
@@ -74,7 +36,7 @@ class FuelPlan:
     reason: Optional[str] = None
 
 
-_ZERO_PURCHASE_TOLERANCE_MILES = 0.05  # ignore LP noise below this
+_ZERO_PURCHASE_TOLERANCE_MILES = 1e-8  # ignore solver roundoff
 
 
 def optimize_fuel_stops(
@@ -84,13 +46,6 @@ def optimize_fuel_stops(
     stations: list[Station],
     starting_fuel_miles: float | None = None,
 ) -> FuelPlan:
-    """
-    Known limitation: the LP solver (HiGHS) resolves this to within its
-    own numerical tolerance, empirically well under 0.05 miles (~80 m)
-    across thousands of randomized cases -- negligible next to a vehicle
-    with a 300+ mile range. This is a standard characteristic of
-    continuous LP solvers, not a logic defect.
-    """
     if max_range_miles <= 0:
         return FuelPlan(False, 0.0, 0.0, [], "max_range_miles must be positive")
     if total_distance_miles < 0:
@@ -121,46 +76,48 @@ def optimize_fuel_stops(
         )
 
     positions = [s.position_miles for s in ordered]
-    prices = [s.price_per_gallon for s in ordered]
-    c = [p / mpg for p in prices]
+    # Variable blocks contain fuel back on the highway, miles purchased, and
+    # a binary visit indicator. Skipping a station incurs zero access miles.
+    c = np.zeros(3 * n)
+    c[n:2*n] = [station.price_per_gallon / mpg for station in ordered]
+    matrix = lil_matrix((4 * n + 1, 3 * n))
+    lower = np.full(4 * n + 1, -np.inf)
+    upper = np.full(4 * n + 1, np.inf)
+    for i, station in enumerate(ordered):
+        row = 4 * i
+        access = station.detour_miles
+        gap = positions[i] - (positions[i-1] if i else 0)
+        initial = 0 if i else starting_fuel
+        # Fuel conservation between consecutive highway positions.
+        matrix[row, i] = 1
+        matrix[row, n+i] = -1
+        matrix[row, 2*n+i] = 2 * access
+        if i:
+            matrix[row, i-1] = -1
+            matrix[row+1, i-1] = 1
+        lower[row] = upper[row] = initial - gap
+        # Reach the pump before purchasing. Respect capacity at the pump.
+        matrix[row+1, 2*n+i] = -access
+        lower[row+1] = gap - initial
+        matrix[row+2, i] = 1
+        matrix[row+2, 2*n+i] = access
+        upper[row+2] = max_range_miles
+        # Purchases require visiting the station.
+        matrix[row+3, n+i] = 1
+        matrix[row+3, 2*n+i] = -max_range_miles
+        upper[row+3] = 0
 
-    # S_i = sum_{j<=i} x_j (S_{-1} := 0). F0 = starting_fuel, C = max_range_miles.
-    #   fuel AFTER buying at i  = F0 - positions[i] + S_i      <= C
-    #   fuel ON ARRIVAL at i    = F0 - positions[i] + S_{i-1}  >= 0
-    #   fuel ON ARRIVAL at dest = F0 - total_distance + S_n    >= 0
-    A_ub, b_ub = [], []
-    for i in range(n):
-        row_upper = [1.0 if j <= i else 0.0 for j in range(n)]
-        A_ub.append(row_upper)
-        b_ub.append(max_range_miles - starting_fuel + positions[i])
-
-        row_lower = [-1.0 if j <= i - 1 else 0.0 for j in range(n)]
-        A_ub.append(row_lower)
-        b_ub.append(-(positions[i] - starting_fuel))
-
-    A_ub.append([-1.0] * n)
-    b_ub.append(-(total_distance_miles - starting_fuel))
-
-    bounds = [(0, max_range_miles) for _ in range(n)]
-
-    result = linprog(c=c, A_ub=A_ub, b_ub=b_ub, bounds=bounds, method="highs")
-
+    matrix[-1, n-1] = 1
+    lower[-1] = total_distance_miles - positions[-1]
+    bounds = Bounds(0, np.r_[np.full(2*n, max_range_miles), np.ones(n)])
+    result = milp(c, integrality=np.r_[np.zeros(2*n), np.ones(n)], bounds=bounds,
+                  constraints=LinearConstraint(matrix.tocsr(), lower, upper),
+                  options={"mip_rel_gap": 0})
     if not result.success:
-        checkpoints = [0.0] + positions + [total_distance_miles]
-        gaps = [checkpoints[i + 1] - checkpoints[i] for i in range(len(checkpoints) - 1)]
-        worst_idx = max(range(len(gaps)), key=lambda i: gaps[i])
-        return FuelPlan(
-            False, 0.0, 0.0, [],
-            (
-                f"No feasible refueling sequence exists: the largest gap between "
-                f"consecutive reachable points is {gaps[worst_idx]:.1f} mi "
-                f"(from mile {checkpoints[worst_idx]:.1f} to {checkpoints[worst_idx + 1]:.1f}), "
-                f"which exceeds the vehicle's {max_range_miles:.1f} mi range."
-            ),
-        )
+        return FuelPlan(False, 0.0, 0.0, [], "Starting fuel and tank range cannot cover the gaps between available stations.")
 
     stops = []
-    for station, miles in zip(ordered, result.x):
+    for station, miles in zip(ordered, result.x[n:2*n]):
         miles = float(miles)
         if miles > _ZERO_PURCHASE_TOLERANCE_MILES:
             gallons = miles / mpg

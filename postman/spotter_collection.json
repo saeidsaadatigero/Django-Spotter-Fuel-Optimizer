@@ -1,4 +1,3 @@
-
 {
   "info": {
     "name": "Spotter Fuel Route Optimization",
@@ -7,13 +6,38 @@
   "item": [
     {
       "name": "Health Check",
-      "request": {"method": "GET", "url": "{{base_url}}/api/v1/health/"}
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/health/"
+      }
+    },
+    {
+      "name": "Los Angeles to Denver | fuel stops and map",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/routes/optimize-fuel/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"origin\": {\n    \"latitude\": 34.0522,\n    \"longitude\": -118.2437\n  },\n  \"destination\": {\n    \"latitude\": 39.7392,\n    \"longitude\": -104.9903\n  }\n}"
+        }
+      }
     },
     {
       "name": "Optimize Fuel Route (LA to Vegas, example)",
       "request": {
         "method": "POST",
-        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
         "url": "{{base_url}}/api/v1/routes/optimize-fuel/",
         "body": {
           "mode": "raw",
@@ -22,5 +46,10 @@
       }
     }
   ],
-  "variable": [{"key": "base_url", "value": "http://localhost:8000"}]
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    }
+  ]
 }

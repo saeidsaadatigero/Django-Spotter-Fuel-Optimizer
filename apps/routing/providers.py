@@ -14,6 +14,8 @@ the sole integration point).
 """
 import requests
 from django.conf import settings
+from django.core.cache import cache
+from hashlib import sha256
 
 
 class RoutingProviderError(Exception):
@@ -26,11 +28,18 @@ def get_route(origin_lat, origin_lon, dest_lat, dest_lon):
     route_points is a list of (lat, lon) tuples, origin to destination.
     """
     base_url = getattr(settings, "OSRM_BASE_URL", "https://router.project-osrm.org")
+    if base_url == "http://router.project-osrm.org":
+        base_url = "https://router.project-osrm.org"
     timeout = getattr(settings, "ROUTING_PROVIDER_TIMEOUT_SECONDS", 10)
 
     # OSRM coordinate order is lon,lat (GeoJSON convention) -- this is the
     # single most common integration bug with this API.
     url = f"{base_url}/route/v1/driving/{origin_lon},{origin_lat};{dest_lon},{dest_lat}"
+
+    cache_key = "osrm:" + sha256(url.encode()).hexdigest()
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
 
     try:
         response = requests.get(
@@ -53,4 +62,6 @@ def get_route(origin_lat, origin_lon, dest_lat, dest_lon):
     coordinates = route["geometry"]["coordinates"]
     route_points = [(lat, lon) for lon, lat in coordinates]
 
-    return route_points, distance_miles, duration_seconds
+    result = route_points, distance_miles, duration_seconds
+    cache.set(cache_key, result, 3600)
+    return result

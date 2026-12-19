@@ -56,7 +56,6 @@ class Command(BaseCommand):
                 else:
                     station.latitude = float(results[0]["lat"])
                     station.longitude = float(results[0]["lon"])
-                    station.geom = f"SRID=4326;POINT({station.longitude} {station.latitude})"
                     station.geocoding_status = FuelStation.GEOCODING_SUCCESS
                     station.geocoding_error = ""
             except Exception as exc:  # noqa: BLE001 -- log and continue, never crash the whole batch
@@ -65,7 +64,7 @@ class Command(BaseCommand):
 
             station.geocoded_at = timezone.now()
             station.save(update_fields=[
-                "latitude", "longitude", "geom", "geocoding_status", "geocoding_error", "geocoded_at",
+                "latitude", "longitude", "geocoding_status", "geocoding_error", "geocoded_at",
             ])
             done += 1
             if done % 50 == 0:

@@ -55,7 +55,7 @@ def custom_exception_handler(exc, context):
         return response
 
     if isinstance(exc, ServiceException):
-        logger.warning("service_exception", extra={"message": exc.message})
+        logger.warning("service_exception", extra={"service_message": exc.message})
         return Response(
             {
                 "status": "error",

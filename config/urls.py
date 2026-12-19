@@ -2,6 +2,7 @@
 """config/urls.py"""
 from django.contrib import admin
 from django.urls import include, path
+from drf_spectacular.utils import extend_schema
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -9,6 +10,7 @@ from rest_framework.response import Response
 API_PREFIX = "api/v1/"
 
 
+@extend_schema(responses={200: dict})
 @api_view(["GET"])
 def health_check(request):
     return Response({"status": "ok", "data": {"service": "spotter"}, "message": "healthy", "errors": None})

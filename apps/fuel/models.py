@@ -15,7 +15,6 @@ the highest id (import order used as a recency proxy, since the source
 CSV has no effective-date column -- documented assumption, see
 docs/assumptions-and-limitations.md).
 """
-from django.contrib.gis.db import models as gis_models
 from django.db import models
 
 
@@ -36,11 +35,8 @@ class FuelStation(models.Model):
     state = models.CharField(max_length=2)
     rack_id = models.IntegerField()
 
-    # Plain floats for fast numpy-based corridor math (apps/optimization/corridor.py),
-    # kept alongside the PostGIS point for spatial indexing / future GIS queries.
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
-    geom = gis_models.PointField(geography=True, srid=4326, null=True, blank=True)
 
     geocoding_status = models.CharField(
         max_length=16, choices=GEOCODING_STATUS_CHOICES, default=GEOCODING_PENDING, db_index=True
@@ -77,3 +73,7 @@ class FuelPrice(models.Model):
 
     def __str__(self):
         return f"{self.station_id}: ${self.price_per_gallon}"
+
+
+class ImportedFile(models.Model):
+    digest = models.CharField(max_length=64, primary_key=True)
